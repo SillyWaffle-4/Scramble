@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html>
+    <head>
+        <title>Scramble Scores</title>
+        <style>
+            :root {
+                --bg-color: #121212;
+                --card-bg: #1e1e1e;
+                --text-main: #ffffff;
+                --text-dim: #b0b0b0;
+                --accent: #007bff;
+                --success: #28a745;
+                --danger: #dc3545;
+                --border: #333;
+            }
+
+            body {
+                font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+                margin: 0;
+                padding: 40px 20px;
+                background-color: var(--bg-color);
+                color: var(--text-main);
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+            }
+
+            .container {
+                max-width: 600px;
+                width: 100%;
+            }
+
+            h1 {
+                font-size: 2.5rem;
+                letter-spacing: 4px;
+                text-align: center;
+                margin-bottom: 10px;
+                background: linear-gradient(45deg, #007bff, #00ff88);
+                -webkit-background-clip: text;
+                -webkit-text-fill-color: transparent;
+            }
+
+            #scrambleStatus {
+                text-align: center;
+                color: var(--text-dim);
+                font-size: 0.9rem;
+            }
+
+            #scrambleDisplay, #result, .input-section {
+                background-color: var(--card-bg);
+                padding: 25px;
+                border: 1px solid var(--border);
+                border-radius: 12px;
+                margin: 20px 0;
+                box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+            }
+
+            #scrambleDisplay {
+                font-family: 'Courier New', Courier, monospace;
+                font-size: 1.4rem;
+                line-height: 1.6;
+                text-align: center;
+                color: var(--accent);
+                min-height: 60px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+            }
+
+            button {
+                padding: 12px 24px;
+                font-weight: 600;
+                border: none;
+                border-radius: 8px;
+                cursor: pointer;
+                transition: all 0.2s ease;
+                margin-bottom: 10px;
+            }
+
+            #generateScrambleBtn { background-color: var(--accent); color: white; width: 100%; }
+            #openTimerBtn { background-color: #6f42c1; color: white; width: 100%; }
+            #submitScoresBtn { background-color: var(--success); color: white; }
+
+            .input-group { display: flex; gap: 10px; margin-top: 15px; }
+
+            input[type="text"] {
+                flex-grow: 1;
+                padding: 12px 16px;
+                background: #2a2a2a;
+                border: 1px solid var(--border);
+                border-radius: 8px;
+                color: white;
+                outline: none;
+            }
+
+            #result { border-left: 4px solid var(--success); }
+            #result p { margin: 8px 0; font-size: 1.1rem; }
+
+            /* --- TIMER MODAL --- */
+            .modal-overlay {
+                display: none;
+                position: fixed;
+                top: 0; left: 0; width: 100%; height: 100%;
+                background: rgba(0,0,0,0.95);
+                z-index: 1000;
+                justify-content: center;
+                align-items: center;
+                flex-direction: column;
+            }
+
+            #timerDisplay { font-family: 'Courier New', Courier, monospace; font-size: 8rem; margin-bottom: 10px; }
+            .timer-hint { color: var(--text-dim); font-size: 1.2rem; }
+            .holding { color: var(--danger); }
+            .ready { color: var(--success) !important; text-shadow: 0 0 20px rgba(40, 167, 69, 0.5); }
+            .running { color: var(--text-main); }
+            .close-timer { position: absolute; top: 20px; right: 20px; background: #444; color: white; }
+        </style>
+    </head>
+    <body>
+        <div class="container">
+            <h1>SCRAMBLIZER 3.0</h1>
+            <p id="scrambleStatus">READY FOR SOLVES</p>
+            
+            <button id="generateScrambleBtn">New Scramble</button>
+            <button id="openTimerBtn">Open Fullscreen Timer</button>
+            
+            <div id="scrambleDisplay">Click the button to start...</div>
+
+            <div class="input-section">
+                <h2>Enter Your Scores</h2>
+                <div class="input-group">
+                    <input type="text" id="guessInput" placeholder="Times (e.g. 12.5, 14.2, DNF)">
+                    <button id="submitScoresBtn">Submit</button>
+                </div>
+            </div>
+
+            <div id="result">
+                <p id="resultText">Waiting for scores...</p>
+            </div>
+        </div>
+
+        <div id="timerOverlay" class="modal-overlay">
+            <button class="close-timer" id="closeTimerBtn">Close (Esc)</button>
+            <div id="timerDisplay">0.00</div>
+            <div class="timer-hint" id="timerHint">Hold any key to Start</div>
+        </div>
+
+        <script>
+            const PossibleMoves = ["U", "U'", "U2", "D", "D'", "D2", "L", "L'", "L2", "R", "R'", "R2", "F", "F'", "F2", "B", "B'", "B2"];
+            
+            function generateScramble() {
+                let scramble = [];
+                let lastMove = "";
+                for (let i = 0; i < 20; i++) {
+                    let move;
+                    do { move = PossibleMoves[Math.floor(Math.random() * PossibleMoves.length)]; } 
+                    while (lastMove && move[0] === lastMove[0]);
+                    scramble.push(move);
+                    lastMove = move;
+                }
+                return scramble.join(' ');
+            }
+
+            document.addEventListener("DOMContentLoaded", () => {
+                const timerOverlay = document.getElementById("timerOverlay");
+                const timerDisplay = document.getElementById("timerDisplay");
+                const timerHint = document.getElementById("timerHint");
+                const guessInput = document.getElementById("guessInput");
+                const resultDiv = document.getElementById("result");
+
+                let timerInterval, startTime, isRunning = false, isReady = false, isHolding = false, holdTimeout;
+
+                document.getElementById("openTimerBtn").onclick = () => timerOverlay.style.display = 'flex';
+                document.getElementById("closeTimerBtn").onclick = () => { timerOverlay.style.display = 'none'; resetTimer(); };
+                document.getElementById("generateScrambleBtn").onclick = () => { document.getElementById("scrambleDisplay").textContent = generateScramble(); };
+
+                // --- Calculation Logic (Including High/Low) ---
+                document.getElementById("submitScoresBtn").onclick = () => {
+                    const rawInput = guessInput.value.trim();
+                    if (!rawInput) return;
+
+                    const scores = rawInput.split(",").map(s => s.trim().toUpperCase()).filter(s => s !== "");
+                    let totalScore = 0;
+                    let numericScores = [];
+
+                    for (let s of scores) {
+                        let val = (s === "DNF" || isNaN(s) || s === "") ? 50 : parseFloat(s);
+                        numericScores.push(val);
+                        totalScore += val;
+                    }
+
+                    let averageScore = (totalScore / numericScores.length).toFixed(2);
+                    let html = `<p><strong>Total:</strong> ${totalScore.toFixed(2)}</p>
+                                <p><strong>Mean:</strong> ${averageScore}</p>`;
+
+                    // High/Low Adjusted Average (Trimmed Mean)
+                    if (numericScores.length > 2) {
+                        let sorted = [...numericScores].sort((a, b) => a - b);
+                        sorted.shift(); // Remove lowest
+                        sorted.pop();   // Remove highest
+                        let adjTotal = sorted.reduce((a, b) => a + b, 0);
+                        let adjAverage = (adjTotal / sorted.length).toFixed(2);
+                        html += `<p><strong>H/L Average:</strong> ${adjAverage}</p>`;
+                    }
+
+                    resultDiv.innerHTML = html;
+                };
+
+                // --- Timer Core Logic ---
+                window.addEventListener('keydown', (e) => {
+                    if (timerOverlay.style.display !== 'flex' || e.repeat) return;
+                    if (e.key === "Escape") { timerOverlay.style.display = 'none'; return; }
+
+                    if (isRunning) {
+                        stopTimer();
+                    } else if (!isHolding) {
+                        isHolding = true;
+                        timerDisplay.className = 'holding';
+                        timerHint.textContent = "Keep holding...";
+                        holdTimeout = setTimeout(() => {
+                            isReady = true;
+                            timerDisplay.className = 'ready';
+                            timerHint.textContent = "Release to Start!";
+                        }, 1000);
+                    }
+                });
+
+                window.addEventListener('keyup', (e) => {
+                    if (timerOverlay.style.display !== 'flex') return;
+                    clearTimeout(holdTimeout);
+
+                    if (isReady) {
+                        startTimer();
+                    } else if (!isRunning) {
+                        timerDisplay.className = '';
+                        timerHint.textContent = "Hold any key to Start";
+                    }
+                    isHolding = false;
+                    isReady = false;
+                });
+
+                function startTimer() {
+                    isRunning = true;
+                    startTime = Date.now();
+                    timerDisplay.className = 'running';
+                    timerHint.textContent = "Press any key to Stop";
+                    timerInterval = setInterval(() => {
+                        timerDisplay.textContent = ((Date.now() - startTime) / 1000).toFixed(2);
+                    }, 10);
+                }
+
+                function stopTimer() {
+                    isRunning = false;
+                    clearInterval(timerInterval);
+                    timerDisplay.className = '';
+                    timerHint.textContent = "Finished! Hold any key for next solve.";
+                    
+                    // Auto-append time to input field
+                    guessInput.value += (guessInput.value ? "," : "") + timerDisplay.textContent;
+                }
+
+                function resetTimer() {
+                    clearInterval(timerInterval);
+                    isRunning = isReady = isHolding = false;
+                    timerDisplay.textContent = "0.00";
+                    timerDisplay.className = '';
+                }
+            });
+        </script>
+    </body>
+</html>
